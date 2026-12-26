@@ -1,0 +1,116 @@
+"""Application logic. Applies the rules in core/ to stored data; no web code here."""
+from collections import Counter
+from datetime import datetime, timezone
+
+from sqlalchemy import func, select, update
+
+from app.content import IDEAS
+from app.db import Attempt, Item, ItemOption, Learner, MasteryEvent, Response
+from core import diagnosis, marking, mastery
+
+
+def now():
+    return datetime.now(timezone.utc)
+
+
+def mark(db, item, answer):
+    if item.kind == "numeric":
+        return marking.mark_numeric(answer["value"], answer["unit"],
+                                    item.numeric_key, item.unit, item.tolerance)
+    return db.get(ItemOption, (item.id, answer["option"])).is_correct
+
+
+def add_evidence(db, learner_id, competency_id, evidence_id, kind, correct):
+    """Record one piece of evidence. The same evidence_id is counted once."""
+    mine = select(MasteryEvent).where(MasteryEvent.learner_id == learner_id)
+    if db.scalar(mine.where(MasteryEvent.evidence_id == evidence_id)):
+        return
+    last = db.scalar(mine.where(MasteryEvent.competency_id == competency_id)
+                     .order_by(MasteryEvent.id.desc()).limit(1))
+    old = last.new_p if last else mastery.PRIOR
+    db.add(MasteryEvent(learner_id=learner_id, competency_id=competency_id,
+                        evidence_id=evidence_id, kind=kind,
+                        old_p=old, new_p=mastery.update(old, correct)))
+
+
+def submit(db, attempt):
+    """Mark the saved answers and update mastery. Returns False if already submitted."""
+    claimed = db.execute(update(Attempt)
+                         .where(Attempt.id == attempt.id, Attempt.submitted_at.is_(None))
+                         .values(submitted_at=now()))
+    if claimed.rowcount != 1:
+        return False
+    responses = db.scalars(select(Response).where(Response.attempt_id == attempt.id)
+                           .order_by(Response.answered_at, Response.item_id))
+    for response in responses.all():
+        item = db.get(Item, response.item_id)
+        response.is_correct = mark(db, item, response.answer)
+        if response.time_spent_s >= diagnosis.MIN_SECONDS:
+            add_evidence(db, attempt.learner_id, item.competency_id,
+                         f"{attempt.id}:{item.id}", "question", response.is_correct)
+    db.commit()
+    return True
+
+
+def diagnose_learner(db, learner_id):
+    """Run the misconception rule over everything this learner has submitted."""
+    offers, tags = {}, {}
+    for option in db.scalars(select(ItemOption)):
+        if option.misconception:
+            offers.setdefault(option.item_id, set()).add(option.misconception)
+            tags[option.item_id, option.label] = option.misconception
+    responses = db.scalars(select(Response).join(Attempt)
+                           .where(Attempt.learner_id == learner_id,
+                                  Attempt.submitted_at.is_not(None))
+                           .order_by(Attempt.submitted_at, Response.answered_at))
+    history = [diagnosis.Response(
+        offers=frozenset(offers.get(r.item_id, ())),
+        chosen_tag=tags.get((r.item_id, r.answer.get("option"))),
+        correct=r.is_correct,
+        seconds=r.time_spent_s) for r in responses]
+    return {code: diagnosis.diagnose(code, history) for code in IDEAS}
+
+
+def result(db, attempt):
+    responses = db.scalars(select(Response).where(Response.attempt_id == attempt.id)).all()
+    score = sum(bool(r.is_correct) for r in responses)
+    total = db.scalar(select(func.count()).select_from(Item))
+    suspected = [{"code": code, "shown": d["shown"], "chances": d["chances"]}
+                 for code, d in diagnose_learner(db, attempt.learner_id).items()
+                 if d["status"] == "suspected"]
+    feedback = [IDEAS[s["code"]]["learner_message"] for s in suspected]
+    if any(r.time_spent_s < diagnosis.MIN_SECONDS for r in responses):
+        feedback.append("Some answers were very quick, so they did not count. Take your time.")
+    if not feedback:
+        feedback = ["All correct. Well done." if score == total
+                    else "Go through the questions you missed with your teacher."]
+    return {"attempt_id": attempt.id, "status": "marked", "score": score, "max": total,
+            "suspected": suspected, "feedback": feedback}
+
+
+def mastery_for(db, learner_id):
+    events = {}
+    for event in db.scalars(select(MasteryEvent)
+                            .where(MasteryEvent.learner_id == learner_id)
+                            .order_by(MasteryEvent.id)):
+        events.setdefault(event.competency_id, []).append(event)
+    return [{"competency": competency,
+             "p_known": round(rows[-1].new_p, 3),
+             "status": mastery.status(rows[-1].new_p, len(rows), len({r.kind for r in rows})),
+             "evidence_count": len(rows)}
+            for competency, rows in sorted(events.items())]
+
+
+def class_ideas(db, class_id):
+    """Counts of suspected wrong ideas, the teacher's main view."""
+    learners = db.scalars(select(Learner.id).where(Learner.class_id == class_id)).all()
+    # Queries per learner: fine for one class, batch them if this gets slow.
+    counts = Counter(code for learner_id in learners
+                     for code, d in diagnose_learner(db, learner_id).items()
+                     if d["status"] == "suspected")
+    evidence = db.execute(select(ItemOption.misconception, ItemOption.item_id).distinct()
+                          .where(ItemOption.misconception.is_not(None))).all()
+    return {"class": class_id, "learners": len(learners), "ideas": [
+        {"code": code, "text": IDEAS[code]["text"], "suspected": count,
+         "evidence_items": sorted(item for tag, item in evidence if tag == code)}
+        for code, count in counts.most_common()]}

@@ -1,0 +1,96 @@
+"""The flow from an answer to mastery, feedback and the class view."""
+import os
+import tempfile
+import unittest
+import uuid
+
+# Always a throwaway database: seeding wipes it. TEST_DATABASE_URL overrides.
+os.environ["DATABASE_URL"] = os.getenv(
+    "TEST_DATABASE_URL", "sqlite:///" + os.path.join(tempfile.mkdtemp(), "test.db"))
+
+from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
+
+from app.db import Learner, engine
+from app.main import app
+from app.seed import seed
+from core import mastery
+
+
+class ApiFlow(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        seed(reset=True)
+        cls.client = TestClient(app)
+
+    @classmethod
+    def tearDownClass(cls):
+        engine.dispose()
+
+    def new_attempt(self):
+        """A fresh learner outside 10-B, so tests do not affect each other."""
+        learner_id = str(uuid.uuid4())
+        with Session(engine) as db:
+            db.add(Learner(id=learner_id, name="Test", class_id="TEST"))
+            db.commit()
+        response = self.client.post("/api/v1/attempts", json={"learner_id": learner_id})
+        return learner_id, response.json()["attempt_id"]
+
+    def save(self, attempt_id, item_id, seconds=30, **answer):
+        return self.client.put(f"/api/v1/attempts/{attempt_id}/responses/{item_id}",
+                               json={"answer": answer, "time_spent_s": seconds})
+
+    def submit(self, attempt_id):
+        return self.client.post(f"/api/v1/attempts/{attempt_id}/submit")
+
+    def mastery_of(self, learner_id):
+        return self.client.get(f"/api/v1/learners/{learner_id}/mastery").json()["competencies"]
+
+    def test_questions_do_not_leak_answers(self):
+        text = self.client.get("/api/v1/diagnostic").text
+        for secret in ("is_correct", "misconception", "MIS-01", "numeric_key"):
+            self.assertNotIn(secret, text)
+
+    def test_class_view_matches_case_study(self):
+        view = self.client.get("/api/v1/classes/10-B/ideas").json()
+        self.assertEqual(view["learners"], 38)
+        self.assertEqual({i["code"]: i["suspected"] for i in view["ideas"]},
+                         {"MIS-01": 9, "GAP-04": 7, "MIS-02": 6})
+
+    def test_answers_to_feedback_and_mastery(self):
+        learner_id, attempt_id = self.new_attempt()
+        self.save(attempt_id, "Q3", option="B")
+        self.save(attempt_id, "Q6", option="C")
+        result = self.submit(attempt_id).json()
+        self.assertEqual((result["score"], result["max"]), (0, 8))
+        self.assertEqual(result["suspected"], [{"code": "MIS-01", "shown": 2, "chances": 2}])
+        self.assertEqual(result["feedback"], ["Let's look at current again."])
+        expected = mastery.update(mastery.update(mastery.PRIOR, False), False)
+        self.assertEqual(self.mastery_of(learner_id)[0]["p_known"], round(expected, 3))
+
+    def test_second_submit_changes_nothing(self):
+        learner_id, attempt_id = self.new_attempt()
+        self.save(attempt_id, "Q2", value=2000, unit="mV")
+        self.assertEqual(self.submit(attempt_id).json()["score"], 1)
+        again = self.submit(attempt_id)
+        self.assertEqual(again.status_code, 409)
+        self.assertEqual(again.json()["result"]["score"], 1)
+        self.assertEqual(self.mastery_of(learner_id)[0]["evidence_count"], 1)
+        self.assertEqual(self.save(attempt_id, "Q1", option="A").status_code, 403)
+
+    def test_very_fast_answer_is_not_evidence(self):
+        learner_id, attempt_id = self.new_attempt()
+        self.save(attempt_id, "Q3", seconds=2, option="B")
+        self.submit(attempt_id)
+        self.assertEqual(self.mastery_of(learner_id), [])
+
+    def test_bad_answers_are_refused(self):
+        _, attempt_id = self.new_attempt()
+        self.assertEqual(self.save(attempt_id, "Q1", option="Z").status_code, 422)
+        self.assertEqual(self.save(attempt_id, "Q2", value=2, unit="kg").status_code, 422)
+        self.assertEqual(self.save(attempt_id, "Q1", seconds=-1, option="A").status_code, 400)
+        self.assertEqual(self.save(attempt_id, "Q99", option="A").status_code, 404)
+
+
+if __name__ == "__main__":
+    unittest.main()
