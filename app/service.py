@@ -2,10 +2,18 @@
 from collections import Counter
 from datetime import datetime, timezone
 
-from sqlalchemy import func, select, update
+from sqlalchemy import select, update
 
 from app.content import IDEAS
-from app.db import Attempt, Item, ItemOption, Learner, MasteryEvent, Response
+from app.db import (
+    AssessmentItem,
+    Attempt,
+    Item,
+    ItemOption,
+    Learner,
+    MasteryEvent,
+    Response,
+)
 from core import diagnosis, marking, mastery
 
 
@@ -71,21 +79,65 @@ def diagnose_learner(db, learner_id):
     return {code: diagnosis.diagnose(code, history) for code in IDEAS}
 
 
+
 def result(db, attempt):
-    responses = db.scalars(select(Response).where(Response.attempt_id == attempt.id)).all()
-    score = sum(bool(r.is_correct) for r in responses)
-    total = db.scalar(select(func.count()).select_from(Item))
-    suspected = [{"code": code, "shown": d["shown"], "chances": d["chances"]}
-                 for code, d in diagnose_learner(db, attempt.learner_id).items()
-                 if d["status"] == "suspected"]
-    feedback = [IDEAS[s["code"]]["learner_message"] for s in suspected]
+    """Calculate the score using only questions assigned to this assessment."""
+
+    responses = db.scalars(
+        select(Response).where(Response.attempt_id == attempt.id)
+    ).all()
+
+    assessment_items = db.scalars(
+        select(AssessmentItem).where(
+            AssessmentItem.assessment_id == attempt.assessment_id
+        )
+    ).all()
+
+    marks_by_item = {
+        row.item_id: row.marks
+        for row in assessment_items
+    }
+
+    score = sum(
+        marks_by_item.get(r.item_id, 0)
+        for r in responses
+        if r.is_correct
+    )
+
+    total = sum(row.marks for row in assessment_items)
+
+    suspected = [
+        {"code": code, "shown": d["shown"], "chances": d["chances"]}
+        for code, d in diagnose_learner(db, attempt.learner_id).items()
+        if d["status"] == "suspected"
+    ]
+
+    feedback = [
+        IDEAS[s["code"]]["learner_message"]
+        for s in suspected
+    ]
+
     if any(r.time_spent_s < diagnosis.MIN_SECONDS for r in responses):
-        feedback.append("Some answers were very quick, so they did not count. Take your time.")
+        feedback.append(
+            "Some answers were very quick, so they did not count. Take your time."
+        )
+
     if not feedback:
-        feedback = ["All correct. Well done." if score == total
-                    else "Go through the questions you missed with your teacher."]
-    return {"attempt_id": attempt.id, "status": "marked", "score": score, "max": total,
-            "suspected": suspected, "feedback": feedback}
+        feedback = [
+            "All correct. Well done."
+            if score == total
+            else "Go through the questions you missed with your teacher."
+        ]
+
+    return {
+        "attempt_id": attempt.id,
+        "status": "marked",
+        "score": score,
+        "max": total,
+        "suspected": suspected,
+        "feedback": feedback,
+    }
+
 
 
 def mastery_for(db, learner_id):

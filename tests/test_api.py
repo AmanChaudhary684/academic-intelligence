@@ -9,9 +9,10 @@ os.environ["DATABASE_URL"] = os.getenv(
     "TEST_DATABASE_URL", "sqlite:///" + os.path.join(tempfile.mkdtemp(), "test.db"))
 
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.db import Learner, engine
+from app.db import Competency, Item, Learner, engine
 from app.main import app
 from app.seed import seed
 from core import mastery
@@ -50,6 +51,44 @@ class ApiFlow(unittest.TestCase):
         text = self.client.get("/api/v1/diagnostic").text
         for secret in ("is_correct", "misconception", "MIS-01", "numeric_key"):
             self.assertNotIn(secret, text)
+
+
+    def test_question_bank_contains_40_questions(self):
+        with Session(engine) as db:
+            questions = db.scalars(select(Item.id)).all()
+
+        self.assertEqual(len(questions), 40)
+        self.assertEqual(len(set(questions)), 40)
+
+    def test_six_competencies_are_seeded(self):
+        with Session(engine) as db:
+            competencies = db.scalars(select(Competency.id)).all()
+
+        self.assertEqual(len(competencies), 6)
+
+    def test_diagnostic_contains_only_eight_questions(self):
+        response = self.client.get("/api/v1/diagnostic")
+
+        self.assertEqual(response.status_code, 200)
+
+        items = response.json()["items"]
+        self.assertEqual(len(items), 8)
+        self.assertEqual(
+            [item["id"] for item in items],
+            [f"Q{i}" for i in range(1, 9)],
+        )
+
+    def test_question_outside_diagnostic_is_rejected(self):
+        _, attempt_id = self.new_attempt()
+
+        response = self.save(attempt_id, "Q9", option="A")
+
+        self.assertEqual(response.status_code, 422)
+        self.assertEqual(
+            response.json()["error"]["code"],
+            "ITEM_NOT_IN_ASSESSMENT",
+        )
+
 
     def test_class_view_matches_case_study(self):
         view = self.client.get("/api/v1/classes/10-B/ideas").json()

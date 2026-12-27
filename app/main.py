@@ -14,7 +14,17 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app import service
-from app.db import Attempt, Base, Item, ItemOption, Learner, Response, engine
+from app.db import (
+    Assessment,
+    AssessmentItem,
+    Attempt,
+    Base,
+    Item,
+    ItemOption,
+    Learner,
+    Response,
+    engine,
+)
 from core import marking
 
 
@@ -89,24 +99,66 @@ def health():
     return {"status": "ok"}
 
 
+
 @app.get("/api/v1/diagnostic")
 def diagnostic(db: Db):
-    """Questions for the learner. Keys and idea codes are never sent."""
-    # The diagnostic is every item for now. A larger bank needs an assessment table.
-    options = db.scalars(select(ItemOption).order_by(ItemOption.label)).all()
-    return {"items": [{"id": i.id, "kind": i.kind, "stem": i.stem,
-                       "options": [{"label": o.label, "text": o.body}
-                                   for o in options if o.item_id == i.id]}
-                      for i in db.scalars(select(Item).order_by(Item.id))]}
+    """Return only questions assigned to the active diagnostic."""
+
+    assessment = find(db, Assessment, "DIAG-01")
+
+    if not assessment.is_active:
+        raise ApiError(404, "NOT_FOUND", "Diagnostic is not available.")
+
+    assigned_items = db.scalars(
+        select(Item)
+        .join(AssessmentItem, AssessmentItem.item_id == Item.id)
+        .where(AssessmentItem.assessment_id == assessment.id)
+        .order_by(AssessmentItem.position)
+    ).all()
+
+    options = db.scalars(
+        select(ItemOption).order_by(ItemOption.label)
+    ).all()
+
+    return {
+        "items": [
+            {
+                "id": item.id,
+                "kind": item.kind,
+                "stem": item.stem,
+                "options": [
+                    {"label": option.label, "text": option.body}
+                    for option in options
+                    if option.item_id == item.id
+                ],
+            }
+            for item in assigned_items
+        ]
+    }
+
+
 
 
 @app.post("/api/v1/attempts", status_code=201)
 def start_attempt(body: AttemptIn, db: Db):
     find(db, Learner, body.learner_id)
-    attempt = Attempt(id=str(uuid.uuid4()), learner_id=body.learner_id)
+
+    assessment = find(db, Assessment, "DIAG-01")
+
+    if not assessment.is_active:
+        raise ApiError(404, "NOT_FOUND", "Diagnostic is not available.")
+
+    attempt = Attempt(
+        id=str(uuid.uuid4()),
+        learner_id=body.learner_id,
+        assessment_id=assessment.id,
+    )
+
     db.add(attempt)
     db.commit()
+
     return {"attempt_id": attempt.id}
+
 
 
 @app.put("/api/v1/attempts/{attempt_id}/responses/{item_id}")
@@ -115,6 +167,14 @@ def save_response(attempt_id: str, item_id: str, body: ResponseIn, db: Db):
     if attempt.submitted_at:
         raise ApiError(403, "ATTEMPT_CLOSED", "This attempt is already submitted.")
     item = find(db, Item, item_id)
+
+    if db.get(AssessmentItem, (attempt.assessment_id, item_id)) is None:
+        raise ApiError(
+            422,
+            "ITEM_NOT_IN_ASSESSMENT",
+            "This question is not assigned to the current assessment.",
+        )
+
     answer = body.answer
     if item.kind == "numeric":
         if answer.value is None or answer.unit not in marking.UNITS:
