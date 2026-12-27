@@ -24,8 +24,12 @@ def now():
 
 def mark(db, item, answer):
     if item.kind == "numeric":
-        return marking.mark_numeric(answer["value"], answer["unit"],
-                                    item.numeric_key, item.unit, item.tolerance)
+        if item.requires_exact_unit and answer["unit"] != item.unit:
+            return False
+        return marking.mark_numeric(
+            answer["value"], answer["unit"],
+            item.numeric_key, item.unit, item.tolerance
+        )
     return db.get(ItemOption, (item.id, answer["option"])).is_correct
 
 

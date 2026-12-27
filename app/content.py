@@ -1,11 +1,46 @@
 """The 8-question diagnostic. Each tagged wrong option points to one wrong idea."""
 
 IDEAS = {
-    "MIS-01": {"text": "Current is used up", "learner_message": "Let's look at current again."},
-    "MIS-02": {"text": "A bigger voltage changes the resistance",
-               "learner_message": "Let's look at resistance again."},
-    "GAP-04": {"text": "Cannot rearrange V = I × R",
-               "learner_message": "Let's practise rearranging V = I × R."},
+    "MIS-01": {
+        "text": "Current is used up",
+        "learner_message": "Let's look at current again."
+    },
+    "MIS-02": {
+        "text": "A bigger voltage changes the resistance",
+        "learner_message": "Let's look at resistance again."
+    },
+    "GAP-04": {
+        "text": "Cannot rearrange V = I × R",
+        "learner_message": "Let's practise rearranging V = I × R."
+    },
+    "MIS-03": {
+        "text": "Confuses electrical quantities and units",
+        "learner_message": "Let's revise current, voltage, resistance and their units."
+    },
+    "MIS-04": {
+        "text": "Misunderstands series and parallel circuits",
+        "learner_message": "Let's practise how current and voltage behave in circuits."
+    },
+    "MIS-05": {
+        "text": "Confuses electrical power and energy",
+        "learner_message": "Let's practise power, energy and their calculations."
+    },
+    "MIS-06": {
+        "text": "Misunderstands measuring instruments",
+        "learner_message": "Let's revise how ammeters and voltmeters are connected."
+    },
+    "MIS-07": {
+        "text": "Confuses the roles of circuit components",
+        "learner_message": "Let's revise what each circuit component does."
+    },
+    "MIS-08": {
+        "text": "Misunderstands electrical safety and protection",
+        "learner_message": "Let's revise safe electrical practices and circuit protection."
+    },
+    "MIS-09": {
+        "text": "Misapplies the relationship between voltage, current and resistance",
+        "learner_message": "Let's practise how voltage, current and resistance are related."
+    },
 }
 
 

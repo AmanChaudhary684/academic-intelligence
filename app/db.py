@@ -4,6 +4,7 @@ import os
 from datetime import datetime
 
 from sqlalchemy import (
+    Boolean,
     JSON,
     ForeignKey,
     UniqueConstraint,
@@ -52,6 +53,7 @@ class Item(Base):
     numeric_key: Mapped[float | None]
     tolerance: Mapped[float | None]
     unit: Mapped[str | None]
+    requires_exact_unit: Mapped[bool] = mapped_column(Boolean, default=False)
     difficulty: Mapped[str] = mapped_column(default="medium")
     marks: Mapped[int] = mapped_column(default=1)
 

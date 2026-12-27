@@ -11,11 +11,13 @@ os.environ["DATABASE_URL"] = os.getenv(
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
-
+from app.service import mark
 from app.db import Competency, Item, Learner, engine
 from app.main import app
 from app.seed import seed
 from core import mastery
+from app.content import IDEAS
+from app.question_bank import ITEMS
 
 
 class ApiFlow(unittest.TestCase):
@@ -59,6 +61,52 @@ class ApiFlow(unittest.TestCase):
 
         self.assertEqual(len(questions), 40)
         self.assertEqual(len(set(questions)), 40)
+
+    def test_question_bank_misconception_tags_are_valid(self):
+        tagged_wrong_options = 0
+
+        for item in ITEMS:
+            if item["id"] in {f"Q{i}" for i in range(1, 9)}:
+                continue
+
+            for option in item["options"]:
+                tag = option.get("misconception")
+
+                if option["is_correct"]:
+                    self.assertIsNone(
+                        tag,
+                        f"{item['id']} correct option has a misconception tag"
+                    )
+                else:
+                    self.assertIsNotNone(
+                        tag,
+                        f"{item['id']} wrong option is missing a misconception tag"
+                    )
+                    self.assertIn(
+                        tag,
+                        IDEAS,
+                        f"{item['id']} uses undefined tag {tag}"
+                    )
+                    tagged_wrong_options += 1
+
+        self.assertGreater(tagged_wrong_options, 0)
+
+    def test_exact_unit_questions_reject_converted_units(self):
+        with Session(engine) as db:
+            q32 = db.get(Item, "Q32")
+            q33 = db.get(Item, "Q33")
+            q2 = db.get(Item, "Q2")
+
+            # Q32 requires V, not mV.
+            self.assertTrue(mark(db, q32, {"value": 2.5, "unit": "V"}))
+            self.assertFalse(mark(db, q32, {"value": 2500, "unit": "mV"}))
+
+            # Q33 requires A, not mA.
+            self.assertTrue(mark(db, q33, {"value": 0.75, "unit": "A"}))
+            self.assertFalse(mark(db, q33, {"value": 750, "unit": "mA"}))
+
+            # Other numeric questions must still support unit conversion.
+            self.assertTrue(mark(db, q2, {"value": 2000, "unit": "mV"}))
 
     def test_six_competencies_are_seeded(self):
         with Session(engine) as db:
