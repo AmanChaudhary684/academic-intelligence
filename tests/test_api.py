@@ -114,14 +114,36 @@ class ApiFlow(unittest.TestCase):
         again = self.submit(attempt_id)
         self.assertEqual(again.status_code, 409)
         self.assertEqual(again.json()["result"]["score"], 1)
-        self.assertEqual(self.mastery_of(learner_id)[0]["evidence_count"], 1)
+        self.assertEqual(
+            sum(c["evidence_count"] for c in self.mastery_of(learner_id)), 1
+        )
         self.assertEqual(self.save(attempt_id, "Q1", option="A").status_code, 403)
 
     def test_very_fast_answer_is_not_evidence(self):
         learner_id, attempt_id = self.new_attempt()
         self.save(attempt_id, "Q3", seconds=2, option="B")
         self.submit(attempt_id)
-        self.assertEqual(self.mastery_of(learner_id), [])
+        competencies = self.mastery_of(learner_id)
+        self.assertEqual(len(competencies), 6)
+        self.assertTrue(all(c["status"] == "not_started" for c in competencies))
+        self.assertTrue(all(c["evidence_count"] == 0 for c in competencies))
+
+    def test_new_learner_has_six_not_started_competencies(self):
+        learner_id, _ = self.new_attempt()
+
+        competencies = self.mastery_of(learner_id)
+
+        self.assertEqual(len(competencies), 6)
+        self.assertEqual(
+            {c["status"] for c in competencies},
+            {"not_started"},
+        )
+        self.assertTrue(
+            all(c["evidence_count"] == 0 for c in competencies)
+        )
+        self.assertTrue(
+            all(c["p_known"] == mastery.PRIOR for c in competencies)
+        )
 
     def test_bad_answers_are_refused(self):
         _, attempt_id = self.new_attempt()

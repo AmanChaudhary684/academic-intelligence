@@ -7,6 +7,7 @@ from sqlalchemy import select, update
 from app.content import IDEAS
 from app.db import (
     AssessmentItem,
+    Competency,
     Attempt,
     Item,
     ItemOption,
@@ -146,11 +147,26 @@ def mastery_for(db, learner_id):
                             .where(MasteryEvent.learner_id == learner_id)
                             .order_by(MasteryEvent.id)):
         events.setdefault(event.competency_id, []).append(event)
-    return [{"competency": competency,
-             "p_known": round(rows[-1].new_p, 3),
-             "status": mastery.status(rows[-1].new_p, len(rows), len({r.kind for r in rows})),
-             "evidence_count": len(rows)}
-            for competency, rows in sorted(events.items())]
+
+    competencies = db.scalars(
+        select(Competency).order_by(Competency.id)
+    ).all()
+
+    results = []
+    for competency in competencies:
+        rows = events.get(competency.id, [])
+        p_known = rows[-1].new_p if rows else mastery.PRIOR
+        results.append({
+            "competency": competency.id,
+            "name": competency.name,
+            "p_known": round(p_known, 3),
+            "status": mastery.status(
+                p_known, len(rows), len({r.kind for r in rows})
+            ),
+            "evidence_count": len(rows),
+        })
+
+    return results
 
 
 def class_ideas(db, class_id):
