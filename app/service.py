@@ -19,7 +19,8 @@ from core import diagnosis, marking, mastery
 
 
 def now():
-    return datetime.now(timezone.utc)
+    """Current time in UTC without a timezone, which is how the database stores it."""
+    return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
 def mark(db, item, answer):
@@ -173,9 +174,10 @@ def mastery_for(db, learner_id):
     return results
 
 
-def class_ideas(db, class_id):
+def class_ideas(db, organization_id, class_id):
     """Counts of suspected wrong ideas, the teacher's main view."""
-    learners = db.scalars(select(Learner.id).where(Learner.class_id == class_id)).all()
+    learners = db.scalars(select(Learner.id).where(
+        Learner.organization_id == organization_id, Learner.class_id == class_id)).all()
     # Queries per learner: fine for one class, batch them if this gets slow.
     counts = Counter(code for learner_id in learners
                      for code, d in diagnose_learner(db, learner_id).items()

@@ -5,6 +5,8 @@
     python -m app.seed --reset   wipe everything and load again
 """
 
+import os
+import secrets
 import sys
 import uuid
 
@@ -12,9 +14,11 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app import service
+from app.auth import hasher
 from app.competencies import COMPETENCIES
 from app.question_bank import ITEMS, DIAGNOSTIC_ITEMS
 from app.db import (
+    AppUser,
     Assessment,
     AssessmentItem,
     Attempt,
@@ -23,7 +27,9 @@ from app.db import (
     Item,
     ItemOption,
     Learner,
+    Organization,
     Response,
+    TeacherClass,
     engine,
 )
 
@@ -36,6 +42,8 @@ GROUPS = [
     (8, {}),
     (8, {"Q1": "C"}),
 ]
+
+ORG_ID = "org-svn"
 
 NAMES = {
     0: "Aarav",
@@ -62,8 +70,30 @@ def answer_for(item, wrong):
     return {"option": wrong.get(item["id"], correct)}
 
 
-def seed(reset=False):
-    """Create demo data and return Aarav's learner ID."""
+def add_user(db, email, full_name, role, password):
+    user = AppUser(id=str(uuid.uuid4()), organization_id=ORG_ID, email=email,
+                   full_name=full_name, password_hash=hasher.hash(password), roles=[role])
+    db.add(user)
+    db.flush()
+    return user
+
+
+def add_learner(db, email, name, class_id, roll_number, password):
+    user = add_user(db, email, name, "learner", password)
+    learner = Learner(id=str(uuid.uuid4()), organization_id=ORG_ID, user_id=user.id,
+                      name=name, class_id=class_id, roll_number=roll_number)
+    db.add(learner)
+    db.flush()
+    return learner
+
+
+def seed(reset=False, password=None):
+    """Create demo data and return Aarav's learner ID.
+
+    Every demo account gets the same password: the argument, or SEED_PASSWORD."""
+    password = password or os.getenv("SEED_PASSWORD")
+    if not password:
+        sys.exit("Set SEED_PASSWORD to the password for the demo accounts.")
 
     if reset:
         Base.metadata.drop_all(engine)
@@ -76,6 +106,19 @@ def seed(reset=False):
             sys.exit(
                 "Data already exists. Use --reset to wipe and load again."
             )
+
+        # 0. The school, its administrator and two teachers.
+        db.add(Organization(id=ORG_ID, name="Saraswati Vidya Niketan"))
+        db.flush()
+        add_user(db, "admin@svn.example", "Admin", "administrator", password)
+        for email, name, class_id in (("kavya@svn.example", "Kavya Iyer", "10-B"),
+                                      ("meera@svn.example", "Meera Rao", "9-A")):
+            teacher = add_user(db, email, name, "teacher", password)
+            db.add(TeacherClass(teacher_id=teacher.id, class_id=class_id))
+        # A second class, so that access between classes can be tested.
+        for roll in (1, 2, 3):
+            add_learner(db, f"9a{roll}@svn.example", f"Learner 9A-{roll}", "9-A",
+                        roll, password)
 
         # 1. Insert six competencies.
         db.add_all(
@@ -135,17 +178,10 @@ def seed(reset=False):
         for size, wrong in GROUPS:
             for _ in range(size):
 
-                learner = Learner(
-                    id=str(uuid.uuid4()),
-                    class_id="10-B",
-                    name=NAMES.get(
-                        number,
-                        f"Learner {number + 1:02d}",
-                    ),
-                )
-
-                db.add(learner)
-                db.flush()
+                name = NAMES.get(number, f"Learner {number + 1:02d}")
+                login = name.lower() if number in NAMES else f"learner{number + 1:02d}"
+                learner = add_learner(db, f"{login}@svn.example", name, "10-B",
+                                      number + 1, password)
 
                 attempt = Attempt(
                     id=str(uuid.uuid4()),
@@ -179,9 +215,12 @@ def seed(reset=False):
 
 
 if __name__ == "__main__":
-    aarav = seed(reset="--reset" in sys.argv)
+    seed(reset="--reset" in sys.argv)
 
     print("Loaded 40 questions across 6 competencies.")
     print("Created DIAG-01 with 8 questions.")
     print("Created 38 learners in class 10-B.")
-    print(f"Aarav's learner_id: {aarav}")
+    print("Sign in with SEED_PASSWORD as:")
+    print("  teacher  kavya@svn.example (10-B), meera@svn.example (9-A)")
+    print("  learner  aarav@svn.example")
+    print("  admin    admin@svn.example")

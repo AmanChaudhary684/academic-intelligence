@@ -1,42 +1,27 @@
 """The flow from an answer to mastery, feedback and the class view."""
-import os
-import tempfile
 import unittest
-import uuid
 
-# Always a throwaway database: seeding wipes it. TEST_DATABASE_URL overrides.
-os.environ["DATABASE_URL"] = os.getenv(
-    "TEST_DATABASE_URL", "sqlite:///" + os.path.join(tempfile.mkdtemp(), "test.db"))
-
-from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from app.service import mark
-from app.db import Competency, Item, Learner, engine
-from app.main import app
-from app.seed import seed
+from app.db import Competency, Item, engine
 from core import mastery
+from tests.support import ApiCase
 from app.content import IDEAS
 from app.question_bank import ITEMS
 
 
-class ApiFlow(unittest.TestCase):
+class ApiFlow(ApiCase):
     @classmethod
     def setUpClass(cls):
-        seed(reset=True)
-        cls.client = TestClient(app)
-
-    @classmethod
-    def tearDownClass(cls):
-        engine.dispose()
+        super().setUpClass()
+        cls.teacher = cls.client_for("kavya@svn.example")
 
     def new_attempt(self):
-        """A fresh learner outside 10-B, so tests do not affect each other."""
-        learner_id = str(uuid.uuid4())
-        with Session(engine) as db:
-            db.add(Learner(id=learner_id, name="Test", class_id="TEST"))
-            db.commit()
-        response = self.client.post("/api/v1/attempts", json={"learner_id": learner_id})
+        """A fresh signed-in learner outside 10-B, so tests do not affect each other."""
+        learner_id, email = self.make_learner()
+        self.client = self.client_for(email)
+        response = self.client.post("/api/v1/attempts")
         return learner_id, response.json()["attempt_id"]
 
     def save(self, attempt_id, item_id, seconds=30, **answer):
@@ -50,7 +35,7 @@ class ApiFlow(unittest.TestCase):
         return self.client.get(f"/api/v1/learners/{learner_id}/mastery").json()["competencies"]
 
     def test_questions_do_not_leak_answers(self):
-        text = self.client.get("/api/v1/diagnostic").text
+        text = self.teacher.get("/api/v1/diagnostic").text
         for secret in ("is_correct", "misconception", "MIS-01", "numeric_key"):
             self.assertNotIn(secret, text)
 
@@ -115,7 +100,7 @@ class ApiFlow(unittest.TestCase):
         self.assertEqual(len(competencies), 6)
 
     def test_diagnostic_contains_only_eight_questions(self):
-        response = self.client.get("/api/v1/diagnostic")
+        response = self.teacher.get("/api/v1/diagnostic")
 
         self.assertEqual(response.status_code, 200)
 
@@ -139,7 +124,7 @@ class ApiFlow(unittest.TestCase):
 
 
     def test_class_view_matches_case_study(self):
-        view = self.client.get("/api/v1/classes/10-B/ideas").json()
+        view = self.teacher.get("/api/v1/classes/10-B/ideas").json()
         self.assertEqual(view["learners"], 38)
         self.assertEqual({i["code"]: i["suspected"] for i in view["ideas"]},
                          {"MIS-01": 9, "GAP-04": 7, "MIS-02": 6})

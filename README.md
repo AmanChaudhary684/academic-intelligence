@@ -4,41 +4,62 @@ An AI-powered personalized learning platform designed to help teachers identify 
 
 ## Current Status
 
-The core rules are connected to an API with a database.
-
 Implemented:
-- Answer marking, mastery tracking and misconception detection through the API
-- An 8-question diagnostic and demo data for a class of 38
-- Teacher view of suspected wrong ideas
-- Ohm's law lab model and assessment blueprint checks (core logic only, no API yet)
+- Marking, mastery tracking and misconception detection through the API
+- 40 questions, 6 competencies, an 8-question diagnostic, 38 demo learners
+- Sign-in, roles (learner, teacher, administrator), ownership checks, audit log
+- Class list import from CSV
+- Ohm's law lab model and blueprint check (core logic only, no API yet)
 
-Not built yet: sign-in and roles, React frontend, lab screens, lesson drafts, deployment.
-
-**There is no sign-in yet, so use demo data only.**
+Not built yet: frontend screens, interactive lab, lesson drafts, reports, deployment.
 
 ## Technology Stack
 
 - Python, FastAPI, SQLAlchemy
 - SQLite locally, PostgreSQL through `DATABASE_URL`
-- React (planned)
+- HTML, CSS and JavaScript frontend (planned)
 
 ## Run Locally
 
 Requirements: Python 3.10 or later.
 
     pip install -r requirements.txt
-    python -m app.seed
+    export SEED_PASSWORD="choose-a-password"      # PowerShell: $env:SEED_PASSWORD="..."
+    python -m app.seed --reset                    # wipes the database
     uvicorn app.main:app --reload
 
-Open http://127.0.0.1:8000/docs to try the API. The seed command prints a learner ID to use.
-`python -m app.seed --reset` wipes the database and loads the demo data again.
+Open http://127.0.0.1:8000/docs, call `POST /api/v1/auth/login`, then try the other routes.
+
+| Account | Role |
+|---|---|
+| kavya@svn.example | Teacher, class 10-B |
+| meera@svn.example | Teacher, class 9-A |
+| aarav@svn.example | Learner, class 10-B |
+| admin@svn.example | Administrator |
+
+All demo accounts use `SEED_PASSWORD`. If your browser does not keep the cookie on
+localhost, set `COOKIE_SECURE=0`. Never set that on a deployed server.
+
+## Class Import
+
+`POST /api/v1/admin/class-imports` takes a CSV with the columns
+`roll_number,name,class_id,email`. It previews first; add `confirm=true` to create accounts.
 
 ## Run the Tests
 
     python -m unittest -v
 
-The API tests use a temporary database. To run them on PostgreSQL, set `TEST_DATABASE_URL`
-to an empty test database, because the tests wipe it.
+To run them on PostgreSQL, set `TEST_DATABASE_URL` to an empty test database,
+because the tests wipe it.
+
+## Known Limitations
+
+- Organisations are separated in the application, not yet by PostgreSQL row-level security.
+- No request rate limit beyond the sign-in lock.
+- The application never edits audit rows, but the database does not yet forbid it.
+- Imported learners are not asked to change their temporary password.
+- A newly imported class has no teacher until one is assigned in the database.
+- Questions and lessons are shared across organisations.
 
 ## Project Goal
 
