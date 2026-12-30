@@ -174,6 +174,30 @@ def mastery_for(db, learner_id):
     return results
 
 
+def suspected_ideas(db, learner_id):
+    """Wrong ideas this learner currently shows, with the wording meant for them."""
+    return [{"code": code, "learner_message": IDEAS[code]["learner_message"],
+             "shown": d["shown"], "chances": d["chances"]}
+            for code, d in diagnose_learner(db, learner_id).items()
+            if d["status"] == "suspected"]
+
+
+def class_learners(db, organization_id, class_id):
+    """One row per learner, so a teacher can see who needs help with what."""
+    learners = db.scalars(select(Learner).where(
+        Learner.organization_id == organization_id, Learner.class_id == class_id)
+        .order_by(Learner.roll_number)).all()
+    submitted = set(db.scalars(select(Attempt.learner_id)
+                               .where(Attempt.submitted_at.is_not(None))))
+    # Queries per learner: fine for one class, batch them if this gets slow.
+    return {"class": class_id, "learners": [
+        {"id": learner.id, "roll_number": learner.roll_number, "name": learner.name,
+         "submitted": learner.id in submitted,
+         "competencies": mastery_for(db, learner.id),
+         "suspected": [s["code"] for s in suspected_ideas(db, learner.id)]}
+        for learner in learners]}
+
+
 def class_ideas(db, organization_id, class_id):
     """Counts of suspected wrong ideas, the teacher's main view."""
     learners = db.scalars(select(Learner.id).where(

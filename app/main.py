@@ -5,13 +5,15 @@ Learning logic is in app/service.py; sign-in and roles are in app/auth.py.
 import os
 import uuid
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Annotated
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Cookie, Depends, FastAPI, Request, UploadFile
 from fastapi import Response as HttpResponse
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
@@ -38,6 +40,7 @@ from core import marking
 
 # Set COOKIE_SECURE=0 only for a browser that refuses Secure cookies on localhost.
 SECURE_COOKIE = os.getenv("COOKIE_SECURE", "1") != "0"
+STATIC = Path(__file__).parent / "static"
 
 
 @asynccontextmanager
@@ -47,6 +50,7 @@ async def lifespan(_app):
 
 
 app = FastAPI(title="Academic Intelligence", lifespan=lifespan)
+app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 
 @app.middleware("http")
@@ -174,9 +178,11 @@ class ResponseIn(BaseModel):
     time_spent_s: float = Field(ge=0, le=3600)
 
 
-@app.get("/")
+@app.get("/", include_in_schema=False)
 def root():
-    return {"message": "Welcome to Academic Intelligence"}
+    """The web screens. They use the same API as everyone else."""
+    return FileResponse(STATIC / "index.html", headers={
+        "Content-Security-Policy": "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'"})
 
 
 @app.get("/health")
@@ -257,7 +263,8 @@ def learner_mastery(learner_id: str, db: Db, user: LearnerOrTeacher):
                and (learner.user_id == user.id or teaches(db, user, learner.class_id)))
     if not visible:
         not_found(db, user, "learner", learner_id)
-    return {"learner_id": learner_id, "competencies": service.mastery_for(db, learner_id)}
+    return {"learner_id": learner_id, "competencies": service.mastery_for(db, learner_id),
+            "suspected": service.suspected_ideas(db, learner_id)}
 
 
 @api.get("/classes/{class_id}/ideas")
@@ -265,6 +272,13 @@ def ideas(class_id: str, db: Db, user: TeacherUser):
     if not teaches(db, user, class_id):
         not_found(db, user, "class", class_id)
     return service.class_ideas(db, user.organization_id, class_id)
+
+
+@api.get("/classes/{class_id}/learners")
+def class_learners(class_id: str, db: Db, user: TeacherUser):
+    if not teaches(db, user, class_id):
+        not_found(db, user, "class", class_id)
+    return service.class_learners(db, user.organization_id, class_id)
 
 
 # ---- Administration ----

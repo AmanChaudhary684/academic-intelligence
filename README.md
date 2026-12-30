@@ -9,15 +9,16 @@ Implemented:
 - 40 questions, 6 competencies, an 8-question diagnostic, 38 demo learners
 - Sign-in, roles (learner, teacher, administrator), ownership checks, audit log
 - Class list import from CSV
+- Web screens: sign-in, learner diagnostic, learner progress, teacher class view
 - Ohm's law lab model and blueprint check (core logic only, no API yet)
 
-Not built yet: frontend screens, interactive lab, lesson drafts, reports, deployment.
+Not built yet: administrator screens, interactive lab, lesson drafts, reports, deployment.
 
 ## Technology Stack
 
 - Python, FastAPI, SQLAlchemy
 - SQLite locally, PostgreSQL through `DATABASE_URL`
-- HTML, CSS and JavaScript frontend (planned)
+- HTML, CSS and JavaScript frontend, no build step
 
 ## Run Locally
 
@@ -28,7 +29,7 @@ Requirements: Python 3.10 or later.
     python -m app.seed --reset                    # wipes the database
     uvicorn app.main:app --reload
 
-Open http://127.0.0.1:8000/docs, call `POST /api/v1/auth/login`, then try the other routes.
+Open http://127.0.0.1:8000 and sign in. The API reference is at http://127.0.0.1:8000/docs.
 
 | Account | Role |
 |---|---|
