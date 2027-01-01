@@ -13,7 +13,7 @@ Implemented:
 - Ohm's law lab: server-computed readings, voltage and current graph, lab evidence
 - Blueprint check (core logic only, no API yet)
 
-Not built yet: administrator screens, lesson drafts, reports, deployment.
+Not built yet: administrator screens, lesson drafts, reports.
 
 ## Technology Stack
 
@@ -42,6 +42,19 @@ Open http://127.0.0.1:8000 and sign in. The API reference is at http://127.0.0.1
 All demo accounts use `SEED_PASSWORD`. If your browser does not keep the cookie on
 localhost, set `COOKIE_SECURE=0`. Never set that on a deployed server.
 
+## Deploy on Render
+
+`render.yaml` creates a free web service and a free PostgreSQL database.
+
+1. In the Render dashboard choose **New > Blueprint** and select this repository.
+2. Enter a strong `SEED_PASSWORD` when asked. Every demo account uses it.
+3. Apply, wait for the deploy to finish, and open the service URL.
+
+The demo data loads on the first start only. A free service sleeps after 15 minutes
+without traffic and takes about a minute to wake. A free database expires 30 days
+after it is created. If the first start fails part way, delete the database and
+create it again.
+
 ## How Mastery Is Earned
 
 - Only a learner's first answer to each question counts, so retakes do not raise the estimate.
@@ -57,7 +70,7 @@ localhost, set `COOKIE_SECURE=0`. Never set that on a deployed server.
 
     python -m unittest -v
 
-To run them on PostgreSQL, set `TEST_DATABASE_URL` to an empty test database,
+All tests also pass on PostgreSQL 16. To run them on PostgreSQL, set `TEST_DATABASE_URL` to an empty test database,
 because the tests wipe it.
 
 ## Known Limitations

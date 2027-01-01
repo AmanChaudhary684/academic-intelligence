@@ -3,6 +3,7 @@
 
     python -m app.seed           load into an empty database
     python -m app.seed --reset   wipe everything and load again
+    python -m app.seed --if-empty   load only if there is no data (used on each deploy start)
 """
 
 import os
@@ -214,7 +215,16 @@ def seed(reset=False, password=None):
     return learner_ids[0]
 
 
+def has_data():
+    Base.metadata.create_all(engine)
+    with Session(engine) as db:
+        return db.scalar(select(Learner.id).limit(1)) is not None
+
+
 if __name__ == "__main__":
+    if "--if-empty" in sys.argv and has_data():
+        print("Data is already loaded. Nothing changed.")
+        sys.exit(0)
     seed(reset="--reset" in sys.argv)
 
     print("Loaded 40 questions across 6 competencies.")

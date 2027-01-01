@@ -1,6 +1,7 @@
 
 """Database tables. SQLite by default; set DATABASE_URL to use PostgreSQL."""
 import os
+import re
 from datetime import datetime
 
 from sqlalchemy import (
@@ -13,7 +14,8 @@ from sqlalchemy import (
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 url = os.getenv("DATABASE_URL", "sqlite:///./academic.db")
-url = url.replace("postgresql://", "postgresql+psycopg://", 1)
+# Hosts hand out postgres:// or postgresql://; both need the psycopg driver named.
+url = re.sub(r"^postgres(ql)?://", "postgresql+psycopg://", url)
 
 engine = create_engine(
     url,
