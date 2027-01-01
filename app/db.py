@@ -187,6 +187,28 @@ class Response(Base):
     is_correct: Mapped[bool | None]
 
 
+class LabSession(Base):
+    __tablename__ = "lab_session"
+
+    id: Mapped[str] = mapped_column(primary_key=True)
+    learner_id: Mapped[str] = mapped_column(ForeignKey("learner.id"), index=True)
+    resistance: Mapped[float]  # hidden from the learner until submitted
+    seed: Mapped[int]
+    started_at: Mapped[datetime]
+    submitted_at: Mapped[datetime | None]
+
+
+class LabReading(Base):
+    __tablename__ = "lab_reading"
+
+    session_id: Mapped[str] = mapped_column(
+        ForeignKey("lab_session.id"), primary_key=True
+    )
+    reading_no: Mapped[int] = mapped_column(primary_key=True)
+    voltage: Mapped[float]
+    current: Mapped[float]
+
+
 class MasteryEvent(Base):
     """One row per piece of evidence: the history behind every mastery estimate."""
 

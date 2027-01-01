@@ -47,6 +47,14 @@ def add_evidence(db, learner_id, competency_id, evidence_id, kind, correct):
                         old_p=old, new_p=mastery.update(old, correct)))
 
 
+def counted_before(db, attempt, item_id):
+    """True if an earlier submitted attempt already gave evidence from this question."""
+    return db.scalar(select(Response.item_id).join(Attempt).where(
+        Attempt.learner_id == attempt.learner_id, Attempt.id != attempt.id,
+        Attempt.submitted_at.is_not(None), Response.item_id == item_id,
+        Response.time_spent_s >= diagnosis.MIN_SECONDS).limit(1)) is not None
+
+
 def submit(db, attempt):
     """Mark the saved answers and update mastery. Returns False if already submitted."""
     claimed = db.execute(update(Attempt)
@@ -59,7 +67,9 @@ def submit(db, attempt):
     for response in responses.all():
         item = db.get(Item, response.item_id)
         response.is_correct = mark(db, item, response.answer)
-        if response.time_spent_s >= diagnosis.MIN_SECONDS:
+        # A repeated question shows memory as much as understanding: count it once.
+        if (response.time_spent_s >= diagnosis.MIN_SECONDS
+                and not counted_before(db, attempt, item.id)):
             add_evidence(db, attempt.learner_id, item.competency_id,
                          f"{attempt.id}:{item.id}", "question", response.is_correct)
     db.commit()
@@ -166,7 +176,9 @@ def mastery_for(db, learner_id):
             "name": competency.name,
             "p_known": round(p_known, 3),
             "status": mastery.status(
-                p_known, len(rows), len({r.kind for r in rows})
+                p_known, len(rows),
+                # A missed lab is evidence, but not a second way of showing mastery.
+                len({r.kind for r in rows if not r.kind.endswith("_missed")})
             ),
             "evidence_count": len(rows),
         })
@@ -189,10 +201,15 @@ def class_learners(db, organization_id, class_id):
         .order_by(Learner.roll_number)).all()
     submitted = set(db.scalars(select(Attempt.learner_id)
                                .where(Attempt.submitted_at.is_not(None))))
+    labs = {}
+    for learner_id, kind in db.execute(select(MasteryEvent.learner_id, MasteryEvent.kind)
+                                       .where(MasteryEvent.kind.in_(("lab", "lab_missed")))):
+        if kind == "lab" or learner_id not in labs:
+            labs[learner_id] = "passed" if kind == "lab" else "not_yet"
     # Queries per learner: fine for one class, batch them if this gets slow.
     return {"class": class_id, "learners": [
         {"id": learner.id, "roll_number": learner.roll_number, "name": learner.name,
-         "submitted": learner.id in submitted,
+         "submitted": learner.id in submitted, "lab": labs.get(learner.id),
          "competencies": mastery_for(db, learner.id),
          "suspected": [s["code"] for s in suspected_ideas(db, learner.id)]}
         for learner in learners]}

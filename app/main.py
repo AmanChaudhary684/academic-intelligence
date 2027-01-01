@@ -17,7 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
-from app import imports, service
+from app import imports, labs, service
 from app.auth import (SESSION_LENGTH, Db, User, allow, audit, current_user, sign_in,
                       token_hash)
 from app.db import (
@@ -29,6 +29,7 @@ from app.db import (
     Base,
     Item,
     ItemOption,
+    LabSession,
     Learner,
     Organization,
     Response,
@@ -36,7 +37,7 @@ from app.db import (
     engine,
 )
 from app.errors import ApiError, error_body, request_id
-from core import marking
+from core import lab, marking
 
 # Set COOKIE_SECURE=0 only for a browser that refuses Secure cookies on localhost.
 SECURE_COOKIE = os.getenv("COOKIE_SECURE", "1") != "0"
@@ -75,6 +76,11 @@ def bad_request(_request, exc):
     fields = [{"name": ".".join(map(str, e["loc"][1:])), "problem": e["msg"]}
               for e in exc.errors()]
     return JSONResponse(error_body("BAD_REQUEST", "The request is not valid.", fields), 400)
+
+
+@app.exception_handler(lab.LabError)
+def lab_error(_request, exc):
+    return JSONResponse(error_body(exc.code, str(exc)), 422)
 
 
 public = APIRouter(prefix="/api/v1")
@@ -279,6 +285,47 @@ def class_learners(class_id: str, db: Db, user: TeacherUser):
     if not teaches(db, user, class_id):
         not_found(db, user, "class", class_id)
     return service.class_learners(db, user.organization_id, class_id)
+
+
+# ---- Ohm's law lab ----
+
+class ReadingIn(BaseModel):
+    voltage: float = Field(allow_inf_nan=False)
+
+
+class LabAnswerIn(BaseModel):
+    resistance: float = Field(gt=0, le=1_000_000, allow_inf_nan=False)
+
+
+def open_lab(db, user, session_id):
+    session = db.get(LabSession, session_id)
+    if session is None or session.learner_id != my_learner(db, user).id:
+        not_found(db, user, "lab", session_id)
+    if session.submitted_at:
+        raise ApiError(409, "ALREADY_SUBMITTED", "This lab is already submitted.")
+    return session
+
+
+@api.post("/lab/sessions")
+def start_lab(db: Db, user: LearnerUser, new: bool = False):
+    session = labs.open_session(db, my_learner(db, user).id, new)
+    db.commit()
+    return labs.describe(db, session)
+
+
+@api.post("/lab/sessions/{session_id}/readings", status_code=201)
+def lab_reading(session_id: str, body: ReadingIn, db: Db, user: LearnerUser):
+    reading = labs.take_reading(db, open_lab(db, user, session_id), body.voltage)
+    db.commit()
+    return reading
+
+
+@api.post("/lab/sessions/{session_id}/submit")
+def submit_lab(session_id: str, body: LabAnswerIn, db: Db, user: LearnerUser):
+    result = labs.submit(db, open_lab(db, user, session_id), body.resistance)
+    audit(db, "lab.submitted", "lab", session_id, user)
+    db.commit()
+    return result
 
 
 # ---- Administration ----
