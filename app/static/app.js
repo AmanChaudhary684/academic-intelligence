@@ -174,7 +174,7 @@ function meter(competency) {
     fill.style.width = `${percent}%`;
     track = h("div", { class: "track", "aria-hidden": "true" }, fill);
   }
-  const answers = competency.evidence_count === 1 ? "1 answer" : `${competency.evidence_count} answers`;
+  const answers = competency.evidence_count === 1 ? "1 result" : `${competency.evidence_count} results`;
   return h("li", {},
     h("div", { class: "meter-head" },
       h("strong", {}, competency.name),
@@ -206,10 +206,16 @@ async function learnerHome() {
   show(h("div", { class: "narrow" },
     h("h1", {}, `Hello, ${user.name}`),
     action,
+    tested ? h("p", { class: "muted" },
+      "A retake updates your list to revisit. Only your first answer to each question changes the estimates.") : null,
+    h("h2", {}, "Practise in the lab"),
+    h("p", {}, "Take readings from a circuit and find an unknown resistance."),
+    button("Open the Ohm's law lab", () => run(() => openLab()), "quiet"),
     h("h2", {}, "To revisit"),
     revisit,
     h("h2", {}, "Your progress"),
-    h("p", { class: "muted" }, "Each percentage is an estimate from your answers, not a mark."),
+    h("p", { class: "muted" },
+      "Each percentage is an estimate from your answers and lab work, not a mark."),
     h("ul", { class: "meters" }, data.competencies.map(meter))));
 }
 
@@ -413,6 +419,7 @@ function teacherView(classId, ideas, learners, items) {
         h("th", { scope: "col" }, "Roll"),
         h("th", { scope: "col" }, "Name"),
         columns.map((c) => h("th", { scope: "col" }, c.name)),
+        h("th", { scope: "col" }, "Lab"),
         h("th", { scope: "col" }, "Gaps to revisit"))),
       h("tbody", {}, rows.map((l) => h("tr", {},
         h("td", {}, String(l.roll_number)),
@@ -424,6 +431,7 @@ function teacherView(classId, ideas, learners, items) {
               h("span", { class: "muted" }, STATUS[c.status]))
             : h("td", { class: "muted" }, "Not tested");
         }),
+        h("td", {}, l.lab === "passed" ? "Passed" : l.lab ? "Not passed yet" : "Not done"),
         h("td", {}, !l.submitted ? "No diagnostic yet"
           : l.suspected.map((code) => ideaText[code] || code).join(", ") || "None flagged"))))));
   }

@@ -180,3 +180,25 @@ td .muted { display: block; font-size: .85rem; }
   .wire button { width: 1.7rem; height: 1.7rem; }
   #who { display: none; }
 }
+
+/* Ohm's law lab */
+.lab { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; align-items: start; margin-bottom: 1rem; }
+.lab > * { min-width: 0; }
+@media (max-width: 48rem) { .lab { grid-template-columns: 1fr; } }
+.actions { display: flex; flex-wrap: wrap; gap: .75rem; margin-top: 1rem; }
+.circuit, .graph { display: block; width: 100%; height: auto; }
+.circuit text, .graph text { fill: var(--ink); font: 14px var(--head); }
+.graph text { fill: var(--muted); font-size: 12px; }
+.circuit .symbol { font-size: 16px; }
+.conductor { fill: none; stroke: var(--copper); stroke-width: 3; }
+.joint { fill: var(--copper); }
+.plate { stroke: var(--ink); stroke-width: 3; }
+.plate.short { stroke-width: 7; }
+.part { fill: var(--card); stroke: var(--ink); stroke-width: 2; }
+.grid { stroke: var(--line); stroke-width: 1; }
+.fit { stroke: var(--blue); stroke-width: 2; }
+.target { fill: transparent; }
+.mark { fill: var(--blue); stroke: var(--card); stroke-width: 2; }
+input[type=range] { width: 100%; accent-color: var(--blue); }
+input:disabled { background: var(--track); }
+.button + .muted { margin-top: .6rem; }

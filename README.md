@@ -10,9 +10,10 @@ Implemented:
 - Sign-in, roles (learner, teacher, administrator), ownership checks, audit log
 - Class list import from CSV
 - Web screens: sign-in, learner diagnostic, learner progress, teacher class view
-- Ohm's law lab model and blueprint check (core logic only, no API yet)
+- Ohm's law lab: server-computed readings, voltage and current graph, lab evidence
+- Blueprint check (core logic only, no API yet)
 
-Not built yet: administrator screens, interactive lab, lesson drafts, reports, deployment.
+Not built yet: administrator screens, lesson drafts, reports, deployment.
 
 ## Technology Stack
 
@@ -41,6 +42,12 @@ Open http://127.0.0.1:8000 and sign in. The API reference is at http://127.0.0.1
 All demo accounts use `SEED_PASSWORD`. If your browser does not keep the cookie on
 localhost, set `COOKIE_SECURE=0`. Never set that on a deployed server.
 
+## How Mastery Is Earned
+
+- Only a learner's first answer to each question counts, so retakes do not raise the estimate.
+- The lab adds at most one passed and one missed result per learner.
+- "Mastered" needs an estimate of at least 90%, four results, and both questions and a passed lab.
+
 ## Class Import
 
 `POST /api/v1/admin/class-imports` takes a CSV with the columns
@@ -55,6 +62,7 @@ because the tests wipe it.
 
 ## Known Limitations
 
+- The diagnostic covers only the first two of the six competencies.
 - Organisations are separated in the application, not yet by PostgreSQL row-level security.
 - No request rate limit beyond the sign-in lock.
 - The application never edits audit rows, but the database does not yet forbid it.
